@@ -11455,8 +11455,9 @@ body:has(.st) #kv-bk{display:none}
     if (!f) return;
     msg.style.color = "#b91c1c";
     try {
-      var j = JSON.parse(await f.text());
-      if (!j || j.app !== "kiruv" || !Array.isArray(j.rows)) { msg.textContent = "זה לא קובץ גיבוי של המערכת."; return; }
+      var j = null;
+      try { j = JSON.parse(await f.text()); } catch (_) { j = null; }
+      if (!j || j.app !== "kiruv" || !Array.isArray(j.rows)) { msg.textContent = "זה לא קובץ גיבוי. צריך לבחור את הקובץ שירד מהכפתור \"הורדת קובץ גיבוי\" (שמו מתחיל ב״גיבוי-קשרי-קירוב״ ומסתיים ב־json)."; return; }
       if (!confirm("השחזור יחליף את כל הנתונים שיש כאן עכשיו בנתונים מהקובץ. להמשיך?")) return;
       await writeRows(j.rows);
       msg.style.color = "#15803d";
