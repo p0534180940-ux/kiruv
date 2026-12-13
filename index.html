@@ -202,13 +202,42 @@ function TeamPage() {
     const [busy, setBusy] = React.useState(false);
     const [copied, setCopied] = React.useState(false);
     React.useEffect(() => { refreshWorkers && refreshWorkers().catch(() => { }); }, []);
+    const [mode, setMode] = React.useState("pick");
+    const [count, setCount] = React.useState(50);
+    const [myContacts, setMyContacts] = React.useState(null);
+    React.useEffect(() => {
+        if (modal && modal.kind === "numbers" && myContacts === null)
+            base44Client_1.base44.entities.Contact.list().then(setMyContacts).catch(() => setMyContacts([]));
+    }, [modal]);
+    const pool = myContacts ? __req(20).waitingPool(myContacts, listType) : [];
+    const picked = pool.slice(0, Math.min(count, pool.length));
+    const sendPicked = async () => {
+        setBusy(true);
+        try {
+            const w = modal.worker;
+            const n = await base44Client_1.base44.addToWorker(w.id, "Contact", picked.map((c) => ({ full_name: c.full_name, phone: c.phone, community: c.community || "", notes: c.notes || "", list_type: listType, status: "new", source: "מהמנהל" })));
+            const today = __req(15).todayStr();
+            for (const c of picked)
+                await base44Client_1.base44.entities.Contact.update(c.id, { assigned_worker_id: w.id, assigned_worker_name: w.name, assigned_date: today });
+            await base44Client_1.base44.waitSaved();
+            setMyContacts(null);
+            (0, use_toast_1.toast)({ title: `נשלחו ${n} מספרים ל${w.name}` });
+            close();
+        }
+        catch (err) {
+            (0, use_toast_1.toast)({ variant: "destructive", title: "השליחה לא הצליחה", description: (err && err.message) || String(err) });
+        }
+        finally {
+            setBusy(false);
+        }
+    };
     if (!isAdmin)
         return e("div", { className: "p-8 text-stone-500" }, "העמוד הזה למנהל בלבד.");
     const site = window.__kvSiteUrl || "";
     const invite = `הצטרפות למערכת קשרי קירוב:\n${site}\nנכנסים לקישור, לוחצים "משתמש חדש? להרשמה", ונרשמים עם המייל שלך.`;
     const labels = __req(15).LIST_TYPE_LABELS;
     const parsed = parseNumbers(text);
-    const close = () => { setModal(null); setText(""); setTask({ title: "", description: "", due_date: "" }); };
+    const close = () => { setModal(null); setMode("pick"); setText(""); setTask({ title: "", description: "", due_date: "" }); };
     const sendNumbers = async () => {
         setBusy(true);
         try {
@@ -268,17 +297,31 @@ function TeamPage() {
         modal && e("div", { className: "fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40", onClick: (ev) => { if (ev.target === ev.currentTarget && !busy) close(); } },
             e("div", { className: "w-full max-w-lg bg-white rounded-2xl p-6 space-y-4 shadow-xl overflow-y-auto", style: { maxHeight: "90vh" } },
                 modal.kind === "numbers" ? e(React.Fragment, null,
-                    e("h3", { className: "text-lg font-bold text-stone-800" }, `רשימת מספרים ל${modal.worker.name}`),
-                    e("p", { className: "text-sm text-stone-500" }, "מדביקים שורה לכל אדם: שם ומספר, או רק מספר. אפשר להדביק עמודות מאקסל."),
-                    e("textarea", { rows: 8, className: field, value: text, onChange: (ev) => setText(ev.target.value), placeholder: "משה כהן 0501234567\n0527654321" }),
+                    e("h3", { className: "text-lg font-bold text-stone-800" }, `מספרים ל${modal.worker.name}`),
+                    e("div", { className: "flex gap-1 bg-stone-100 rounded-xl p-1" },
+                        [["pick", "מהרשימה שלי"], ["paste", "הדבקת מספרים"]].map(([k, l]) => e("button", { key: k, type: "button", onClick: () => setMode(k), className: `flex-1 h-9 rounded-lg text-sm font-semibold ${mode === k ? "bg-white text-stone-800 shadow-sm" : "text-stone-500"}` }, l))),
                     e("div", { className: "flex items-center gap-2 text-sm" },
-                        e("span", { className: "text-stone-600" }, "לרשימה:"),
+                        e("span", { className: "text-stone-600" }, "רשימה:"),
                         e("select", { className: "h-9 rounded-lg border border-stone-300 px-2 text-sm bg-white", value: listType, onChange: (ev) => setListType(ev.target.value) },
                             Object.entries(labels).map(([k, v]) => e("option", { key: k, value: k }, v)))),
-                    e("p", { className: "text-sm font-semibold text-stone-700" }, parsed.length ? `נמצאו ${parsed.length} מספרים` : "עוד לא נמצאו מספרים"),
+                    mode === "pick" ? e(React.Fragment, null,
+                        myContacts === null ? e("p", { className: "text-sm text-stone-500" }, "טוען את הרשימה…")
+                            : e(React.Fragment, null,
+                                e("p", { className: "text-sm text-stone-600" }, `ממתינים ברשימה שלך: ${pool.length} אנשים עם מספר, שעוד לא נכנסו לתור ולא נשלחו לפעיל.`),
+                                e("label", { className: "flex items-center gap-2 text-sm text-stone-700" }, "כמה לשלוח:",
+                                    e("input", { type: "number", min: 1, max: pool.length || 1, className: "w-24 h-9 rounded-lg border border-stone-300 px-2", value: count, onChange: (ev) => setCount(Math.max(1, parseInt(ev.target.value, 10) || 1)) }),
+                                    [20, 50, 100].map((n) => e("button", { key: n, type: "button", className: "h-8 px-3 rounded-lg bg-stone-100 text-stone-700 text-xs font-semibold", onClick: () => setCount(n) }, n))),
+                                picked.length > 0 && e("div", { className: "rounded-xl bg-stone-50 border border-stone-200 p-3 text-xs text-stone-600 space-y-1 overflow-y-auto", style: { maxHeight: "9rem" } },
+                                    picked.slice(0, 8).map((c) => e("div", { key: c.id, className: "flex justify-between gap-2" }, e("span", null, c.full_name), e("span", { dir: "ltr" }, c.phone))),
+                                    picked.length > 8 && e("div", { className: "text-stone-400" }, `ועוד ${picked.length - 8}…`)),
+                                e("p", { className: "text-xs text-stone-500" }, "הם יסומנו אצלך כמשויכים לפעיל ולא ייכנסו לתור שלך."))) : e(React.Fragment, null,
+                        e("p", { className: "text-sm text-stone-500" }, "מדביקים שורה לכל אדם: שם ומספר, או רק מספר. אפשר להדביק עמודות מאקסל."),
+                        e("textarea", { rows: 8, className: field, value: text, onChange: (ev) => setText(ev.target.value), placeholder: "משה כהן 0501234567\n0527654321" }),
+                        e("p", { className: "text-sm font-semibold text-stone-700" }, parsed.length ? `נמצאו ${parsed.length} מספרים` : "עוד לא נמצאו מספרים")),
                     e("div", { className: "flex gap-2 justify-end" },
                         e("button", { type: "button", className: btn, disabled: busy, onClick: close }, "ביטול"),
-                        e("button", { type: "button", className: dark, disabled: busy || !parsed.length, onClick: sendNumbers }, busy ? "שולח…" : "שליחה לפעיל")))
+                        mode === "pick" ? e("button", { type: "button", className: dark, disabled: busy || !picked.length, onClick: sendPicked }, busy ? "שולח…" : `שליחת ${picked.length} לפעיל`)
+                            : e("button", { type: "button", className: dark, disabled: busy || !parsed.length, onClick: sendNumbers }, busy ? "שולח…" : "שליחה לפעיל")))
                     : e(React.Fragment, null,
                         e("h3", { className: "text-lg font-bold text-stone-800" }, `משימה ל${modal.worker.name}`),
                         e("input", { className: field, placeholder: "מה צריך לעשות", value: task.title, onChange: (ev) => setTask({ ...task, title: ev.target.value }) }),
@@ -2626,7 +2669,7 @@ function nextFollowUpMap(contacts, followUps) {
 // Contacts waiting to be brought into the queue, in the order they were added.
 function waitingPool(contacts, listType) {
     return contacts
-        .filter((c) => c.list_type === listType && !(0, exports.isActive)(c) && !c.wanted_date && (0, followUpSchedule_1.hasPhone)(c.phone))
+        .filter((c) => c.list_type === listType && !(0, exports.isActive)(c) && !c.wanted_date && !c.assigned_worker_id && (0, followUpSchedule_1.hasPhone)(c.phone))
         .sort((a, b) => (a.created_date || "").localeCompare(b.created_date || ""));
 }
 function assignedTodayCount(contacts, listType) {
