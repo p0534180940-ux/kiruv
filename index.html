@@ -3506,6 +3506,62 @@ function CopyPhone({ phone }) {
         react_1.default.createElement("span", { ref: ref, dir: "ltr", className: "text-lg font-bold text-stone-800 tabular-nums tracking-wide select-all" }, phone),
         react_1.default.createElement("button", { type: "button", onClick: copy, title: "\u05D4\u05E2\u05EA\u05E7 \u05DE\u05E1\u05E4\u05E8", className: "p-1 rounded-md text-stone-400 hover:text-stone-700 hover:bg-stone-100" }, copied ? react_1.default.createElement(lucide_react_1.CheckCheck, { className: "w-4 h-4 text-emerald-600" }) : react_1.default.createElement(lucide_react_1.Copy, { className: "w-4 h-4" }))));
 }
+
+// Send one prepared WhatsApp message to everyone in today's queue, one chat at a time.
+function BulkWa({ items, onClose }) {
+    const [templates, setTemplates] = (0, react_1.useState)([]);
+    const [text, setText] = (0, react_1.useState)("שלום {שם}, ");
+    const [idx, setIdx] = (0, react_1.useState)(-1);
+    const people = items.map((i) => i.contact).filter((c) => String(c.phone || "").replace(/[^0-9]/g, "").length >= 9);
+    (0, react_1.useEffect)(() => {
+        base44Client_1.base44.entities.MessageTemplate.list().then((l) => setTemplates(l.filter((t) => !t.channel || t.channel === "whatsapp"))).catch(() => { });
+    }, []);
+    const fill = (c) => text.replace(/\{שם\}/g, c.full_name || "").replace(/\{טלפון\}/g, c.phone || "");
+    const sendNext = () => {
+        const c = people[idx];
+        if (!c)
+            return;
+        const phone = String(c.phone).replace(/[^0-9]/g, "").replace(/^0/, "972");
+        window.open(`https://wa.me/${phone}?text=${encodeURIComponent(fill(c))}`, "_blank", "noopener");
+        setIdx(idx + 1);
+    };
+    const e = react_1.default.createElement;
+    const box = "fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40";
+    const card = "w-full max-w-lg bg-white rounded-2xl p-6 space-y-4 shadow-xl overflow-y-auto";
+    const btn = "h-11 px-5 rounded-xl font-semibold text-sm";
+    let body;
+    if (idx < 0) {
+        body = e("div", { className: "space-y-4" },
+            e("h3", { className: "text-lg font-bold text-stone-800" }, `וואטסאפ לכל התור (${people.length} אנשים)`),
+            templates.length > 0 && e("select", { className: "w-full h-11 rounded-xl border border-stone-300 px-3 text-sm", defaultValue: "", onChange: (ev) => { const t = templates.find((x) => x.id === ev.target.value); if (t) setText(t.body || ""); } },
+                e("option", { value: "" }, "בחירת תבנית (לא חובה)"),
+                templates.map((t) => e("option", { key: t.id, value: t.id }, t.name || t.title || (t.body || "").slice(0, 40)))),
+            e("textarea", { rows: 6, value: text, onChange: (ev) => setText(ev.target.value), className: "w-full rounded-xl border border-stone-300 p-3 text-sm" }),
+            e("p", { className: "text-xs text-stone-500" }, "{שם} יוחלף בשם של כל אחד. בכל לחיצה ייפתח וואטסאפ לאדם הבא עם ההודעה מוכנה, ואתה לוחץ שליחה."),
+            e("div", { className: "flex gap-2 justify-end" },
+                e("button", { type: "button", onClick: onClose, className: `${btn} bg-stone-100 text-stone-700` }, "ביטול"),
+                e("button", { type: "button", disabled: !people.length || !text.trim(), onClick: () => setIdx(0), className: `${btn} text-white disabled:opacity-40`, style: { background: "#16a34a" } }, "התחלה")));
+    }
+    else if (idx < people.length) {
+        const c = people[idx];
+        body = e("div", { className: "space-y-4 text-center" },
+            e("p", { className: "text-sm text-stone-500" }, `${idx + 1} מתוך ${people.length}`),
+            e("div", { className: "h-2 bg-stone-100 rounded-full overflow-hidden" }, e("div", { className: "h-full", style: { background: "#16a34a", width: `${(idx / people.length) * 100}%` } })),
+            e("p", { className: "text-2xl font-bold text-stone-800" }, c.full_name || "ללא שם"),
+            e("p", { className: "text-stone-500", dir: "ltr" }, c.phone),
+            e("p", { className: "text-sm text-stone-600 bg-stone-50 rounded-xl p-3 text-right whitespace-pre-wrap" }, fill(c)),
+            e("button", { type: "button", onClick: sendNext, className: "w-full h-14 rounded-xl text-white text-lg font-bold", style: { background: "#16a34a" } }, "פתח וואטסאפ ועבור לבא"),
+            e("div", { className: "flex gap-2 justify-center" },
+                e("button", { type: "button", onClick: () => setIdx(idx + 1), className: `${btn} bg-stone-100 text-stone-700` }, "דלג"),
+                e("button", { type: "button", onClick: onClose, className: `${btn} bg-stone-100 text-stone-700` }, "סיום")));
+    }
+    else {
+        body = e("div", { className: "space-y-4 text-center" },
+            e("p", { className: "text-2xl font-bold text-stone-800" }, "סיימת את כל התור"),
+            e("button", { type: "button", onClick: onClose, className: `${btn} bg-stone-800 text-white` }, "סגירה"));
+    }
+    return e("div", { className: box, dir: "rtl", onClick: (ev) => { if (ev.target === ev.currentTarget) onClose(); } }, e("div", { className: card, style: { maxHeight: "90vh" } }, body));
+}
 function DailyCallQueue({ contacts, followUps, onRefresh, readOnlyFill = false, listType = "mekoravim" }) {
     const [quota, setQuota] = (0, react_1.useState)(10);
     const [editingQuota, setEditingQuota] = (0, react_1.useState)(false);
@@ -3514,6 +3570,7 @@ function DailyCallQueue({ contacts, followUps, onRefresh, readOnlyFill = false, 
     const [quotaLoaded, setQuotaLoaded] = (0, react_1.useState)(false);
     const [completing, setCompleting] = (0, react_1.useState)(null);
     const [busyId, setBusyId] = (0, react_1.useState)(null);
+    const [bulkOpen, setBulkOpen] = (0, react_1.useState)(false);
     const filledKey = (0, react_1.useRef)("");
     (0, react_1.useEffect)(() => {
         (async () => {
@@ -3616,6 +3673,7 @@ function DailyCallQueue({ contacts, followUps, onRefresh, readOnlyFill = false, 
     };
     const waPhone = (phone) => (phone ? phone.replace(/[^0-9]/g, "").replace(/^0/, "972") : "");
     return (react_1.default.createElement("div", { className: "bg-white rounded-2xl border border-stone-200 overflow-hidden" },
+        bulkOpen && react_1.default.createElement(BulkWa, { items, onClose: () => setBulkOpen(false) }),
         react_1.default.createElement("div", { className: "flex items-center justify-between flex-wrap gap-3 px-5 py-4 border-b border-stone-100" },
             react_1.default.createElement("div", null,
                 react_1.default.createElement("h3", { className: "text-lg font-bold text-stone-800" },
@@ -3628,7 +3686,8 @@ function DailyCallQueue({ contacts, followUps, onRefresh, readOnlyFill = false, 
                         " \u00B7 ",
                         lateCount,
                         " \u05DE\u05D9\u05DE\u05D9\u05DD \u05E7\u05D5\u05D3\u05DE\u05D9\u05DD"),
-                    (lateCount > 0 || items.length > quota) && react_1.default.createElement("button", { type: "button", onClick: resetLate, disabled: busyId === "reset", className: "mr-2 text-xs font-semibold text-stone-700 underline underline-offset-2 hover:text-stone-900 disabled:opacity-50" }, busyId === "reset" ? "מפזר…" : `איפוס איחורים (${quota} ביום)`),
+                    items.length > 0 && react_1.default.createElement("button", { type: "button", onClick: () => setBulkOpen(true), className: "mr-2 text-xs font-semibold underline", style: { color: "#15803d", textUnderlineOffset: "2px" } }, "וואטסאפ לכולם"),
+                    (lateCount > 0 || items.length > quota) && react_1.default.createElement("button", { type: "button", onClick: resetLate, disabled: busyId === "reset", className: "mr-2 text-xs font-semibold text-stone-700 underline hover:text-stone-900 disabled:opacity-50", style: { textUnderlineOffset: "2px" } }, busyId === "reset" ? "מפזר…" : `איפוס איחורים (${quota} ביום)`),
                     " ",
                     "\u00B7 ",
                     newToday,
