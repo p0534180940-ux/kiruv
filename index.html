@@ -2451,7 +2451,9 @@ function assignedTodayCount(contacts, listType) {
 // Their follow-up schedule (7 stages) starts today.
 async function fillTodayQueue(contacts, followUps, listType, quota) {
     const today = (0, followUpSchedule_1.todayStr)();
-    const need = Math.max(0, quota - assignedTodayCount(contacts, listType));
+    const ids = new Set(contacts.filter((c) => c.list_type === listType).map((c) => c.id));
+    const doneToday = followUps.filter((f) => ids.has(f.contact_id) && f.status !== "pending" && f.completed_date === today).length;
+    const need = Math.max(0, quota - dueToday(contacts, followUps, listType).length - doneToday);
     if (!need)
         return 0;
     const picked = waitingPool(contacts, listType).slice(0, need);
@@ -3568,24 +3570,31 @@ function DailyCallQueue({ contacts, followUps, onRefresh, readOnlyFill = false, 
     const newToday = (0, queue_1.assignedTodayCount)(contacts, listType);
     const lateCount = items.filter((i) => i.lateDays > 0).length;
     const resetLate = async () => {
-        const late = items.filter((i) => i.lateDays > 0);
-        if (!late.length)
+        const perDay = Math.max(1, quota || 10);
+        if (!items.length)
             return;
-        if (!window.confirm(`לאפס את האיחור של ${late.length} אנשים? השיחות שלהם יעברו להיום, ושאר שלבי המעקב יוזזו באותו מספר ימים.`))
+        const days = Math.ceil(items.length / perDay);
+        if (!window.confirm(`יש בתור ${items.length} שיחות. לפזר אותן ${perDay} ביום על פני ${days} ימים, החל מהיום? כל השלבים הבאים של כל אדם יזוזו בהתאם.`))
             return;
         setBusyId("reset");
         try {
-            for (const { contact: c, lateDays } of late) {
+            const today = (0, followUpSchedule_1.todayStr)();
+            for (let idx = 0; idx < items.length; idx++) {
+                const { contact: c, followUp: first } = items[idx];
+                const target = (0, followUpSchedule_1.addDays)(today, Math.floor(idx / perDay));
+                const shift = -(0, followUpSchedule_1.daysUntil)(first.scheduled_date) + (0, followUpSchedule_1.daysUntil)(target);
+                if (!shift)
+                    continue;
                 const fus = followUps.filter((f) => f.contact_id === c.id && f.status === "pending");
                 for (const f of fus) {
-                    await base44Client_1.base44.entities.FollowUp.update(f.id, { scheduled_date: (0, followUpSchedule_1.addDays)(f.scheduled_date, lateDays) });
+                    await base44Client_1.base44.entities.FollowUp.update(f.id, { scheduled_date: (0, followUpSchedule_1.addDays)(f.scheduled_date, shift) });
                 }
             }
             onRefresh === null || onRefresh === void 0 ? void 0 : onRefresh();
         }
         catch (err) {
             console.error(err);
-            window.alert("האיפוס לא הושלם: " + ((err && err.message) || err));
+            window.alert("הפיזור לא הושלם: " + ((err && err.message) || err));
         }
         finally {
             setBusyId(null);
@@ -3619,7 +3628,7 @@ function DailyCallQueue({ contacts, followUps, onRefresh, readOnlyFill = false, 
                         " \u00B7 ",
                         lateCount,
                         " \u05DE\u05D9\u05DE\u05D9\u05DD \u05E7\u05D5\u05D3\u05DE\u05D9\u05DD"),
-                    lateCount > 0 && react_1.default.createElement("button", { type: "button", onClick: resetLate, disabled: busyId === "reset", className: "mr-2 text-xs font-semibold text-stone-700 underline underline-offset-2 hover:text-stone-900 disabled:opacity-50" }, busyId === "reset" ? "מאפס…" : "איפוס איחורים"),
+                    (lateCount > 0 || items.length > quota) && react_1.default.createElement("button", { type: "button", onClick: resetLate, disabled: busyId === "reset", className: "mr-2 text-xs font-semibold text-stone-700 underline underline-offset-2 hover:text-stone-900 disabled:opacity-50" }, busyId === "reset" ? "מפזר…" : `איפוס איחורים (${quota} ביום)`),
                     " ",
                     "\u00B7 ",
                     newToday,
