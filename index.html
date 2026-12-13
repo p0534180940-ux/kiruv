@@ -1410,6 +1410,41 @@ const ContactForm_1 = __importDefault(__req(23));
 const ImportContacts_1 = __importDefault(__req(26));
 const CompleteFollowUpDialog_1 = __importDefault(__req(28));
 const DailyCallQueue_1 = __importDefault(__req(29));
+// All contacts with a phone, as one contacts file (.vcf) to open on the phone.
+async function exportContactsVcf() {
+    try {
+        const list = await base44Client_1.base44.entities.Contact.list();
+        const seen = new Set();
+        const cards = [];
+        for (const c of list) {
+            let d = String(c.phone || "").replace(/[^0-9+]/g, "");
+            if (d.replace(/\D/g, "").length < 9)
+                continue;
+            if (d.startsWith("0"))
+                d = "+972" + d.slice(1);
+            else if (d.startsWith("972"))
+                d = "+" + d;
+            if (seen.has(d))
+                continue;
+            seen.add(d);
+            const name = String(c.full_name || d).replace(/[\r\n;,]/g, " ").trim();
+            cards.push(["BEGIN:VCARD", "VERSION:3.0", `N:;${name};;;`, `FN:${name}`, `TEL;TYPE=CELL:${d}`, "END:VCARD"].join("\r\n"));
+        }
+        if (!cards.length) {
+            window.alert("אין אנשי קשר עם מספר טלפון.");
+            return;
+        }
+        const data = new TextEncoder().encode(cards.join("\r\n") + "\r\n");
+        const dl = window.claude && window.claude.use ? await window.claude.use("downloads") : null;
+        if (!dl)
+            throw new Error("הורדת קבצים לא זמינה כאן");
+        await dl.save({ filename: `אנשי-קשר-${cards.length}.vcf`, data, mimeType: "text/vcard" });
+    }
+    catch (err) {
+        if (!err || err.code !== "declined")
+            window.alert("ההורדה לא הצליחה: " + ((err && err.message) || err));
+    }
+}
 const STATUS_OPTIONS = [
     { value: "all", label: "כל הסטטוסים" },
     ...Object.entries(followUpSchedule_3.CONTACT_STATUS_LABELS).map(([value, label]) => ({
@@ -1545,6 +1580,9 @@ function Home({ listType = "mekoravim" }) {
             react_1.default.createElement("h2", { className: "text-2xl font-bold text-stone-800" }, listType === "chavrusas" ? "רשימת חברותות" : "ניהול מקורבים"),
             react_1.default.createElement("div", { className: "flex gap-2 flex-wrap" },
                 react_1.default.createElement(ImportHistory_1.ImportHistoryButton, { onChanged: loadData }),
+                react_1.default.createElement(button_1.Button, { variant: "outline", onClick: exportContactsVcf, title: "קובץ אנשי קשר לפתיחה בטלפון" },
+                    react_1.default.createElement(lucide_react_1.Download, { className: "w-4 h-4 ml-2" }),
+                    "אנשי קשר לטלפון"),
                 react_1.default.createElement(button_1.Button, { variant: "outline", onClick: () => setImportOpen(true) },
                     react_1.default.createElement(lucide_react_1.Upload, { className: "w-4 h-4 ml-2" }),
                     "\u05D9\u05D9\u05D1\u05D0 \u05DE\u05D0\u05E7\u05E1\u05DC"),
