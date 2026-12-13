@@ -3567,6 +3567,30 @@ function DailyCallQueue({ contacts, followUps, onRefresh, readOnlyFill = false, 
     const waiting = (0, react_1.useMemo)(() => (0, queue_1.waitingPool)(contacts, listType).length, [contacts, listType]);
     const newToday = (0, queue_1.assignedTodayCount)(contacts, listType);
     const lateCount = items.filter((i) => i.lateDays > 0).length;
+    const resetLate = async () => {
+        const late = items.filter((i) => i.lateDays > 0);
+        if (!late.length)
+            return;
+        if (!window.confirm(`לאפס את האיחור של ${late.length} אנשים? השיחות שלהם יעברו להיום, ושאר שלבי המעקב יוזזו באותו מספר ימים.`))
+            return;
+        setBusyId("reset");
+        try {
+            for (const { contact: c, lateDays } of late) {
+                const fus = followUps.filter((f) => f.contact_id === c.id && f.status === "pending");
+                for (const f of fus) {
+                    await base44Client_1.base44.entities.FollowUp.update(f.id, { scheduled_date: (0, followUpSchedule_1.addDays)(f.scheduled_date, lateDays) });
+                }
+            }
+            onRefresh === null || onRefresh === void 0 ? void 0 : onRefresh();
+        }
+        catch (err) {
+            console.error(err);
+            window.alert("האיפוס לא הושלם: " + ((err && err.message) || err));
+        }
+        finally {
+            setBusyId(null);
+        }
+    };
     const quickDone = async (fu) => {
         setBusyId(fu.id);
         try {
@@ -3595,6 +3619,7 @@ function DailyCallQueue({ contacts, followUps, onRefresh, readOnlyFill = false, 
                         " \u00B7 ",
                         lateCount,
                         " \u05DE\u05D9\u05DE\u05D9\u05DD \u05E7\u05D5\u05D3\u05DE\u05D9\u05DD"),
+                    lateCount > 0 && react_1.default.createElement("button", { type: "button", onClick: resetLate, disabled: busyId === "reset", className: "mr-2 text-xs font-semibold text-stone-700 underline underline-offset-2 hover:text-stone-900 disabled:opacity-50" }, busyId === "reset" ? "מאפס…" : "איפוס איחורים"),
                     " ",
                     "\u00B7 ",
                     newToday,
