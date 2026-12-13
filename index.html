@@ -250,7 +250,8 @@ function TeamPage() {
                 e("p", { className: "text-sm text-stone-600" }, "שלח לפעיל את הקישור. אחרי שיירשם ויכנס פעם אחת, הוא יופיע ברשימה למטה."),
                 e("div", { className: "flex flex-wrap gap-2" },
                     e("button", { type: "button", className: btn, onClick: () => { try { navigator.clipboard.writeText(invite); setCopied(true); setTimeout(() => setCopied(false), 2000); } catch { } } }, copied ? "הועתק" : "העתקת הזמנה"),
-                    e("a", { className: btn + " inline-flex items-center", style: { color: "#15803d" }, href: `https://wa.me/?text=${encodeURIComponent(invite)}`, target: "_blank", rel: "noopener noreferrer" }, "שליחה בוואטסאפ")))
+                    e("a", { className: btn + " inline-flex items-center", style: { color: "#15803d" }, href: `https://wa.me/?text=${encodeURIComponent(invite)}`, target: "_blank", rel: "noopener noreferrer" }, "שליחה בוואטסאפ"),
+                    e("a", { className: btn + " inline-flex items-center", href: `mailto:?subject=${encodeURIComponent("הזמנה למערכת קשרי קירוב")}&body=${encodeURIComponent(invite)}` }, "שליחה במייל")))
                 : e("p", { className: "text-sm text-stone-600" }, "כאן ב-Claude מזמינים פעיל דרך תפריט השיתוף של הדף. באתר יש קישור הזמנה מוכן.")),
         e("div", { className: "space-y-3" },
             e("div", { className: "flex items-center justify-between" },
