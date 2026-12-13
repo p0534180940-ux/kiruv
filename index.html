@@ -165,6 +165,129 @@ function startPath() {
     catch { /* ignore */ }
     return "/";
 }
+const base44Client_1 = __req(6);
+
+// Admin page: invite activists, send them a list of numbers or a task, look at their data.
+function parseNumbers(text) {
+    const out = [];
+    const seen = new Set();
+    for (const raw of String(text || "").split(/\r?\n/)) {
+        const line = raw.trim();
+        if (!line)
+            continue;
+        const m = line.match(/\+?\d[\d\s\-()]{7,}\d/);
+        if (!m)
+            continue;
+        let phone = m[0].replace(/[^\d+]/g, "");
+        if (phone.startsWith("+972"))
+            phone = "0" + phone.slice(4);
+        else if (phone.startsWith("972"))
+            phone = "0" + phone.slice(3);
+        if (phone.replace(/\D/g, "").length < 9 || seen.has(phone))
+            continue;
+        seen.add(phone);
+        const name = line.replace(m[0], " ").replace(/[,;\t|]+/g, " ").replace(/\s+/g, " ").trim();
+        out.push({ full_name: name || phone, phone });
+    }
+    return out;
+}
+function TeamPage() {
+    const e = React.createElement;
+    const { workers, refreshWorkers, viewAs, isAdmin } = (0, AuthContext_1.useAuth)();
+    const navigate = (0, react_router_dom_1.useNavigate)();
+    const [modal, setModal] = React.useState(null); // { kind: "numbers"|"task", worker }
+    const [text, setText] = React.useState("");
+    const [listType, setListType] = React.useState(Object.keys(__req(15).LIST_TYPE_LABELS)[0]);
+    const [task, setTask] = React.useState({ title: "", description: "", due_date: "" });
+    const [busy, setBusy] = React.useState(false);
+    const [copied, setCopied] = React.useState(false);
+    React.useEffect(() => { refreshWorkers && refreshWorkers().catch(() => { }); }, []);
+    if (!isAdmin)
+        return e("div", { className: "p-8 text-stone-500" }, "העמוד הזה למנהל בלבד.");
+    const site = window.__kvSiteUrl || "";
+    const invite = `הצטרפות למערכת קשרי קירוב:\n${site}\nנכנסים לקישור, לוחצים "משתמש חדש? להרשמה", ונרשמים עם המייל שלך.`;
+    const labels = __req(15).LIST_TYPE_LABELS;
+    const parsed = parseNumbers(text);
+    const close = () => { setModal(null); setText(""); setTask({ title: "", description: "", due_date: "" }); };
+    const sendNumbers = async () => {
+        setBusy(true);
+        try {
+            const n = await base44Client_1.base44.addToWorker(modal.worker.id, "Contact", parsed.map((p) => ({ ...p, list_type: listType, status: "new", source: "מהמנהל" })));
+            (0, use_toast_1.toast)({ title: `נשלחו ${n} מספרים ל${modal.worker.name}` });
+            close();
+        }
+        catch (err) {
+            (0, use_toast_1.toast)({ variant: "destructive", title: "השליחה לא הצליחה", description: (err && err.message) || String(err) });
+        }
+        finally {
+            setBusy(false);
+        }
+    };
+    const sendTask = async () => {
+        setBusy(true);
+        try {
+            await base44Client_1.base44.addToWorker(modal.worker.id, "Task", [{ title: task.title.trim(), description: task.description.trim(), due_date: task.due_date, priority: "medium", status: "pending", from_admin: true }]);
+            (0, use_toast_1.toast)({ title: `המשימה נשלחה ל${modal.worker.name}` });
+            close();
+        }
+        catch (err) {
+            (0, use_toast_1.toast)({ variant: "destructive", title: "השליחה לא הצליחה", description: (err && err.message) || String(err) });
+        }
+        finally {
+            setBusy(false);
+        }
+    };
+    const btn = "h-10 px-4 rounded-xl text-sm font-semibold border border-stone-200 bg-white text-stone-700 hover:bg-stone-50";
+    const dark = "h-10 px-4 rounded-xl text-sm font-semibold bg-stone-800 text-white disabled:opacity-40";
+    const field = "w-full rounded-xl border border-stone-300 px-3 py-2 text-sm bg-white";
+    return e("div", { className: "p-4 md:p-8 max-w-3xl mx-auto space-y-6", dir: "rtl" },
+        e("div", null,
+            e("h2", { className: "text-2xl font-bold text-stone-800" }, "פעילים"),
+            e("p", { className: "text-sm text-stone-500 mt-1" }, "הזמנת פעילים, שליחת רשימות מספרים ומשימות, וצפייה בעבודה שלהם")),
+        e("div", { className: "bg-white rounded-2xl border border-stone-200 p-5 space-y-3" },
+            e("h3", { className: "font-bold text-stone-800" }, "הזמנת פעיל חדש"),
+            site ? e(React.Fragment, null,
+                e("p", { className: "text-sm text-stone-600" }, "שלח לפעיל את הקישור. אחרי שיירשם ויכנס פעם אחת, הוא יופיע ברשימה למטה."),
+                e("div", { className: "flex flex-wrap gap-2" },
+                    e("button", { type: "button", className: btn, onClick: () => { try { navigator.clipboard.writeText(invite); setCopied(true); setTimeout(() => setCopied(false), 2000); } catch { } } }, copied ? "הועתק" : "העתקת הזמנה"),
+                    e("a", { className: btn + " inline-flex items-center", style: { color: "#15803d" }, href: `https://wa.me/?text=${encodeURIComponent(invite)}`, target: "_blank", rel: "noopener noreferrer" }, "שליחה בוואטסאפ")))
+                : e("p", { className: "text-sm text-stone-600" }, "כאן ב-Claude מזמינים פעיל דרך תפריט השיתוף של הדף. באתר יש קישור הזמנה מוכן.")),
+        e("div", { className: "space-y-3" },
+            e("div", { className: "flex items-center justify-between" },
+                e("h3", { className: "font-bold text-stone-800" }, `הפעילים שלך (${workers.length})`),
+                e("button", { type: "button", className: btn, onClick: () => refreshWorkers && refreshWorkers() }, "רענון")),
+            workers.length === 0 ? e("div", { className: "bg-white rounded-2xl border border-dashed border-stone-300 p-8 text-center text-sm text-stone-500" }, "עדיין אין פעילים. שלח הזמנה לפעיל, ואחרי שיירשם ויכנס הוא יופיע כאן.")
+                : workers.map((w) => e("div", { key: w.id, className: "bg-white rounded-2xl border border-stone-200 p-4 flex flex-wrap items-center gap-3" },
+                    e("div", { className: "flex-1 min-w-[10rem]" },
+                        e("p", { className: "font-semibold text-stone-800" }, w.name),
+                        w.email && e("p", { className: "text-xs text-stone-500", dir: "ltr", style: { textAlign: "right" } }, w.email)),
+                    e("button", { type: "button", className: btn, onClick: () => setModal({ kind: "numbers", worker: w }) }, "רשימת מספרים"),
+                    e("button", { type: "button", className: btn, onClick: () => setModal({ kind: "task", worker: w }) }, "משימה"),
+                    e("button", { type: "button", className: btn, onClick: async () => { await viewAs(w.id); navigate("/"); } }, "צפייה בעבודה שלו")))),
+        modal && e("div", { className: "fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40", onClick: (ev) => { if (ev.target === ev.currentTarget && !busy) close(); } },
+            e("div", { className: "w-full max-w-lg bg-white rounded-2xl p-6 space-y-4 shadow-xl overflow-y-auto", style: { maxHeight: "90vh" } },
+                modal.kind === "numbers" ? e(React.Fragment, null,
+                    e("h3", { className: "text-lg font-bold text-stone-800" }, `רשימת מספרים ל${modal.worker.name}`),
+                    e("p", { className: "text-sm text-stone-500" }, "מדביקים שורה לכל אדם: שם ומספר, או רק מספר. אפשר להדביק עמודות מאקסל."),
+                    e("textarea", { rows: 8, className: field, value: text, onChange: (ev) => setText(ev.target.value), placeholder: "משה כהן 0501234567\n0527654321" }),
+                    e("div", { className: "flex items-center gap-2 text-sm" },
+                        e("span", { className: "text-stone-600" }, "לרשימה:"),
+                        e("select", { className: "h-9 rounded-lg border border-stone-300 px-2 text-sm bg-white", value: listType, onChange: (ev) => setListType(ev.target.value) },
+                            Object.entries(labels).map(([k, v]) => e("option", { key: k, value: k }, v)))),
+                    e("p", { className: "text-sm font-semibold text-stone-700" }, parsed.length ? `נמצאו ${parsed.length} מספרים` : "עוד לא נמצאו מספרים"),
+                    e("div", { className: "flex gap-2 justify-end" },
+                        e("button", { type: "button", className: btn, disabled: busy, onClick: close }, "ביטול"),
+                        e("button", { type: "button", className: dark, disabled: busy || !parsed.length, onClick: sendNumbers }, busy ? "שולח…" : "שליחה לפעיל")))
+                    : e(React.Fragment, null,
+                        e("h3", { className: "text-lg font-bold text-stone-800" }, `משימה ל${modal.worker.name}`),
+                        e("input", { className: field, placeholder: "מה צריך לעשות", value: task.title, onChange: (ev) => setTask({ ...task, title: ev.target.value }) }),
+                        e("textarea", { rows: 4, className: field, placeholder: "פרטים (לא חובה)", value: task.description, onChange: (ev) => setTask({ ...task, description: ev.target.value }) }),
+                        e("label", { className: "block text-sm text-stone-600" }, "עד מתי",
+                            e("input", { type: "date", className: field + " mt-1", value: task.due_date, onChange: (ev) => setTask({ ...task, due_date: ev.target.value }) })),
+                        e("div", { className: "flex gap-2 justify-end" },
+                            e("button", { type: "button", className: btn, disabled: busy, onClick: close }, "ביטול"),
+                            e("button", { type: "button", className: dark, disabled: busy || !task.title.trim(), onClick: sendTask }, busy ? "שולח…" : "שליחה לפעיל"))))));
+}
 const AuthenticatedApp = () => {
     const { isLoadingAuth, isAdmin, dataVersion, switching } = (0, AuthContext_1.useAuth)();
     (0, react_1.useEffect)(() => {
@@ -189,6 +312,7 @@ const AuthenticatedApp = () => {
             React.createElement(react_router_dom_1.Route, { path: "/consultation", element: React.createElement(Consultation_1.default, null) }),
             React.createElement(react_router_dom_1.Route, { path: "/tasks", element: React.createElement(Tasks_1.default, null) }),
             isAdmin && React.createElement(react_router_dom_1.Route, { path: "/no-phone", element: React.createElement(NoPhone_1.default, null) }),
+            isAdmin && React.createElement(react_router_dom_1.Route, { path: "/team", element: React.createElement(TeamPage, null) }),
             React.createElement(react_router_dom_1.Route, { path: "/trash", element: React.createElement(Trash_1.default, null) }),
             React.createElement(react_router_dom_1.Route, { path: "/wanted", element: React.createElement(Wanted_1.default, null) }),
             React.createElement(react_router_dom_1.Route, { path: "/campaign", element: React.createElement(CampaignDashboard_1.default, null) }),
@@ -521,6 +645,7 @@ exports.storageMode = storageMode;
 exports.getSession = getSession;
 exports.listWorkers = listWorkers;
 exports.switchScope = switchScope;
+exports.addToWorker = addToWorker;
 const ENTITIES = ["Contact", "FollowUp", "Chavrusa", "MessageTemplate", "Task", "Voter", "VoterActivity", "Activist", "CampaignMessage", "Insight", "Lead"];
 const SHARD_MAX_ITEMS = 300;
 const SHARD_MAX_BYTES = 180 * 1024;
@@ -718,6 +843,26 @@ async function listWorkers() {
             joined: ((_d = snap.docs[i].data()) === null || _d === void 0 ? void 0 : _d.joined) || "",
         });
     });
+}
+
+// Admin only: add records straight into a worker's own data (a list of numbers, tasks).
+async function addToWorker(workerId, entity, records) {
+    await init();
+    if (!session.isAdmin || !session.db)
+        throw new Error("רק מנהל יכול לשלוח לפעילים");
+    const col = session.db.collection("workers/" + workerId + "/shards");
+    const now = new Date().toISOString();
+    let count = 0;
+    for (let i = 0; i < records.length; i += SHARD_MAX_ITEMS) {
+        const items = {};
+        for (const r of records.slice(i, i + SHARD_MAX_ITEMS)) {
+            const id = genId();
+            items[id] = { ...r, id, created_date: now, updated_date: now };
+            count++;
+        }
+        await col.doc(`${entity}.${genId()}`).set({ entity, items });
+    }
+    return count;
 }
 // Admin only: switch which person's data the screens show (null = the admin's own).
 async function switchScope(workerId) {
@@ -954,6 +1099,7 @@ async function invokeLLM({ prompt }) {
 exports.base44 = {
     entities,
     auth,
+    addToWorker,
     integrations: { Core: { InvokeLLM: invokeLLM } },
     waitSaved,
     get lastError() { return lastError; },
@@ -1243,6 +1389,7 @@ const navItems = [
     { label: "דוחות", path: "/reports", icon: lucide_react_1.BarChart3 },
     { label: "תבניות", path: "/templates", icon: lucide_react_1.MessageSquare },
     { label: "משימות", path: "/tasks", icon: lucide_react_1.ListTodo },
+    { label: "פעילים", path: "/team", icon: lucide_react_1.Users, adminOnly: true },
     { label: "ללא מספר", path: "/no-phone", icon: lucide_react_1.PhoneOff, adminOnly: true },
     { label: "פח", path: "/trash", icon: lucide_react_1.Trash2 },
 ];
@@ -11584,6 +11731,7 @@ body:has(.st) #kv-out{display:none}
   }
   var URL_ = window.URL;
   window.__kiruvStandalone = false;
+  window.__kvSiteUrl = location.origin + location.pathname;
   window.claude = {
     use: function (name) {
       if (name === "downloads") return Promise.resolve({ save: saveFile });
